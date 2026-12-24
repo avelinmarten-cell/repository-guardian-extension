@@ -9,12 +9,20 @@ import {
   validateTemplate,
   parseExportPayload,
 } from "./models.js";
+import {
+  choiceLabel,
+  detectLanguage,
+  normalizeLanguage,
+  translate,
+} from "./i18n.js";
 
 const storage = createStorage();
 const main = document.querySelector("#dashboard-main");
 let state = null;
 let activeView = "overview";
 let selectedProjectId = null;
+let language = detectLanguage();
+const tr = (key, values) => translate(language, key, values);
 
 function escapeHtml(value) {
   const element = document.createElement("div");
@@ -26,15 +34,28 @@ function setTheme(theme) {
   document.documentElement.dataset.theme = theme === "elderwood" ? "elderwood" : "forest";
 }
 
+function updateStaticText() {
+  document.documentElement.lang = language;
+  document.title = `Repository Guardian | ${tr("archiveKicker")}`;
+  document.querySelectorAll("[data-i18n]").forEach((element) => {
+    element.textContent = tr(element.dataset.i18n);
+  });
+  document.querySelector("#profile-name").textContent =
+    state.profile.name || tr("storedLocally");
+}
+
 async function initialize() {
   state = await storage.load();
   state.profile = validateProfile(state.profile) ?? DEFAULT_PROFILE;
   state.preferences = { ...DEFAULT_PREFERENCES, ...(state.preferences ?? {}) };
+  state.preferences.language = normalizeLanguage(
+    state.preferences.language ?? detectLanguage(),
+  );
+  language = state.preferences.language;
   state.projects = state.projects.map(validateProject).filter(Boolean);
   state.templates = state.templates.map(validateTemplate).filter(Boolean);
   setTheme(state.preferences.theme);
-  document.querySelector("#profile-name").textContent =
-    state.profile.name || "Local workspace";
+  updateStaticText();
 
   if (!state.preferences.onboardingComplete) {
     renderOnboarding();
@@ -55,7 +76,7 @@ async function initialize() {
 function pageHeading(title, subtitle, action = "") {
   return `
     <header class="page-heading">
-      <div><h1>${escapeHtml(title)}</h1><p>${escapeHtml(subtitle)}</p></div>
+      <div><span class="eyebrow">${escapeHtml(tr("archiveKicker"))}</span><h1>${escapeHtml(title)}</h1><p>${escapeHtml(subtitle)}</p></div>
       ${action}
     </header>
   `;
@@ -69,56 +90,119 @@ function render(view) {
 }
 
 function renderOverview() {
+  const currentProject = state.projects.find((project) => project.status !== "archived") ?? state.projects[0] ?? null;
+  const projectName = currentProject?.name ?? tr("noProject");
+  const projectStatus = currentProject
+    ? tr(`status_${currentProject.status}`)
+    : tr("noProject");
+  const projectUpdated = currentProject?.updatedAt?.slice(0, 10) ?? tr("unavailable");
+  const statusClass = currentProject?.status === "active" ? "success" : currentProject ? "warning" : "empty";
   main.innerHTML = `
-    ${pageHeading(
-      "Welcome to the archive",
-      "A private, local workspace for project organization.",
-      `<button class="button gold" data-action="new-project" type="button">New project</button>`,
-    )}
-    <section class="stat-row">
-      <div class="summary-card"><strong>${state.projects.length}</strong><span>Active workspace records</span></div>
-      <div class="summary-card"><strong>${state.templates.length}</strong><span>Reusable templates</span></div>
-      <div class="summary-card"><strong>Local only</strong><span>No API or account required</span></div>
-    </section>
-    <section class="panel" style="margin-top:12px">
-      <div class="panel-inner">
-        <h2 style="margin-top:0;font-family:Georgia,serif">Quick start</h2>
-        <p class="empty-copy">Create a project directly or begin from a reusable template. Data remains in this browser profile.</p>
-        <div class="entity-actions">
-          <button class="button primary" data-action="new-project" type="button">Create project</button>
-          <button class="button" data-action="new-template" type="button">Create template</button>
+    <header class="topbar">
+      <div class="page-heading">
+        <span class="eyebrow">${tr("archiveKicker")}</span>
+        <h1>${tr("guardianReady")}</h1>
+        <p>${tr("welcomeSubtitle")}</p>
+      </div>
+      <div class="topbar-actions">
+        <button class="icon-button" data-action="settings" type="button" aria-label="${tr("settings")}">
+          <svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.93 4.93l2.12 2.12M16.95 16.95l2.12 2.12M2 12h3M19 12h3M4.93 19.07l2.12-2.12M16.95 7.05l2.12-2.12"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <section class="guardian-hero">
+      <div class="hero-copy">
+        <h2>${tr("heroTitle")}</h2>
+        <p>${tr("heroSubtitle")}</p>
+        <div class="hero-actions">
+          <button class="button primary" data-action="new-project" type="button">
+            <svg class="icon small" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+            ${tr("newScroll")}
+          </button>
+          <button class="button" data-action="projects" type="button">${tr("openProjects")}</button>
         </div>
+      </div>
+      <div class="hero-seal" aria-hidden="true">
+        <svg class="icon" viewBox="0 0 24 24"><path d="M12 22V10"/><path d="M12 14c-4.6 0-8-3.4-8-8 4.6 0 8 3.4 8 8Z"/><path d="M12 10c0-4.2 3.4-7.4 8-8 0 4.6-3.4 8-8 8Z"/><path d="M5 22h14"/></svg>
+      </div>
+    </section>
+
+    <section class="project-state" aria-label="${tr("statusLabel")}">
+      <div class="project-main">
+        <div class="project-glyph" aria-hidden="true">
+          <svg class="icon" viewBox="0 0 24 24"><path d="M3.5 7.5h6l1.8 2h9.2v9.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2Z"/><path d="M3.5 7.5V5.5a2 2 0 0 1 2-2h4l1.8 2h5.2"/></svg>
+        </div>
+        <div class="project-copy">
+          <h3>${escapeHtml(projectName)}</h3>
+          <p>${currentProject ? escapeHtml(currentProject.description || tr("noDescription")) : tr("noProjectText")}</p>
+          <span class="status-badge ${statusClass}">${escapeHtml(projectStatus)}</span>
+        </div>
+      </div>
+      <div class="project-metric"><strong>${state.projects.length}</strong><span>${tr("projectsMetric")}</span></div>
+      <div class="project-metric"><strong>${state.templates.length}</strong><span>${tr("templatesMetric")}</span></div>
+      <div class="project-metric"><strong>${escapeHtml(projectUpdated)}</strong><span>${tr("updatedLabel")}</span></div>
+    </section>
+
+    <section aria-labelledby="workspace-title">
+      <div class="section-row">
+        <div><h2 id="workspace-title">${tr("workspaceTitle")}</h2><p>${tr("workspaceSubtitle")}</p></div>
+      </div>
+      <div class="stat-grid">
+        ${statCard("projectsMetric", state.projects.length, "folder")}
+        ${statCard("templatesMetric", state.templates.length, "scroll")}
+        ${statCard("pathsMetric", state.profile.workAreas.length, "paths")}
+        ${statCard("toolsMetric", state.profile.tools.length, "tools")}
+      </div>
+    </section>
+
+    <section aria-label="${tr("quickStart")}">
+      <div class="section-row">
+        <div><h2>${tr("quickStart")}</h2><p>${tr("quickStartText")}</p></div>
+      </div>
+      <div class="quick-grid">
+        ${quickCard("projects", "quickProjectTitle", "quickProjectText", "folder")}
+        ${quickCard("templates", "quickTemplateTitle", "quickTemplateText", "scroll")}
+        ${quickCard("settings", "quickSettingsTitle", "quickSettingsText", "settings")}
       </div>
     </section>
   `;
   bindGlobalActions();
+  bindViewActions();
 }
 
 function renderOnboarding() {
   document.querySelectorAll(".nav-item").forEach((item) => item.disabled = true);
   main.innerHTML = `
-    ${pageHeading("Local setup", "Choose only the areas and tools relevant to you.")}
-    <form id="onboarding-form" class="panel panel-inner">
+    ${pageHeading(tr("localSetup"), tr("localSetupSubtitle"))}
+    <form id="onboarding-form" class="panel panel-inner flourish-panel">
       <div class="field-grid">
+        <div class="field full">
+          <label for="onboarding-language">${tr("language")}</label>
+          <select id="onboarding-language" name="language">
+            <option value="en" ${language === "en" ? "selected" : ""}>English</option>
+            <option value="ru" ${language === "ru" ? "selected" : ""}>Русский</option>
+          </select>
+        </div>
         <div class="field">
-          <label for="profile-name-input">Display name</label>
+          <label for="profile-name-input">${tr("displayName")}</label>
           <input id="profile-name-input" name="name" maxlength="80" value="${escapeHtml(state.profile.name)}" autocomplete="name">
         </div>
         <div class="field">
-          <label for="profile-role">Role</label>
-          <input id="profile-role" name="role" maxlength="80" value="${escapeHtml(state.profile.role)}" placeholder="Developer, artist, tester...">
+          <label for="profile-role">${tr("role")}</label>
+          <input id="profile-role" name="role" maxlength="80" value="${escapeHtml(state.profile.role)}" placeholder="${tr("rolePlaceholder")}">
         </div>
         <fieldset class="field full" style="border:0;padding:0;margin:0">
-          <legend style="color:var(--muted);font-size:12px;margin-bottom:6px">Work areas</legend>
+          <legend class="field-legend">${tr("workAreas")}</legend>
           <div class="check-grid">${checkboxes("workAreas", WORK_AREAS, state.profile.workAreas)}</div>
         </fieldset>
         <fieldset class="field full" style="border:0;padding:0;margin:0">
-          <legend style="color:var(--muted);font-size:12px;margin-bottom:6px">Tools</legend>
+          <legend class="field-legend">${tr("tools")}</legend>
           <div class="check-grid">${checkboxes("tools", TOOLS, state.profile.tools)}</div>
         </fieldset>
       </div>
       <div class="form-actions">
-        <button class="button primary" type="submit">Save local profile</button>
+        <button class="button primary" type="submit">${tr("saveProfile")}</button>
       </div>
     </form>
   `;
@@ -131,10 +215,12 @@ function renderOnboarding() {
       workAreas: form.getAll("workAreas"),
       tools: form.getAll("tools"),
     });
+    language = normalizeLanguage(form.get("language"));
+    state.preferences.language = language;
     state.preferences.onboardingComplete = true;
     await storage.saveProfile(state.profile);
     await storage.savePreferences(state.preferences);
-    document.querySelector("#profile-name").textContent = state.profile.name || "Local workspace";
+    updateStaticText();
     document.querySelectorAll(".nav-item").forEach((item) => item.disabled = false);
     renderOverview();
   });
@@ -145,7 +231,7 @@ function checkboxes(name, choices, selected) {
     <label>
       <input type="checkbox" name="${escapeHtml(name)}" value="${escapeHtml(choice)}"
         ${selected.includes(choice) ? "checked" : ""}>
-      <span>${escapeHtml(choice)}</span>
+      <span>${escapeHtml(choiceLabel(language, choice))}</span>
     </label>
   `).join("");
 }
@@ -159,17 +245,62 @@ function bindGlobalActions() {
   });
 }
 
+function bindViewActions() {
+  document.querySelectorAll("[data-action='projects'], [data-action='templates'], [data-action='settings']").forEach((button) => {
+    button.addEventListener("click", () => {
+      activeView = button.dataset.action;
+      document.querySelectorAll(".nav-item").forEach((item) => {
+        item.classList.toggle("active", item.dataset.view === activeView);
+      });
+      render(activeView);
+    });
+  });
+}
+
+function statIcon(type) {
+  if (type === "folder") {
+    return `<svg class="icon" viewBox="0 0 24 24"><path d="M3.5 7.5h6l1.8 2h9.2v9.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2Z"/><path d="M3.5 7.5V5.5a2 2 0 0 1 2-2h4l1.8 2h5.2"/></svg>`;
+  }
+  if (type === "scroll") {
+    return `<svg class="icon" viewBox="0 0 24 24"><path d="M6 3h9l3 3v15H6Z"/><path d="M15 3v4h4M9 11h6M9 15h6"/></svg>`;
+  }
+  if (type === "paths") {
+    return `<svg class="icon" viewBox="0 0 24 24"><circle cx="5" cy="5" r="2"/><circle cx="19" cy="19" r="2"/><path d="M7 5h4a4 4 0 0 1 4 4v6a4 4 0 0 0 4 4"/></svg>`;
+  }
+  return `<svg class="icon" viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 1 1-5-5l3.5 3.5a4 4 0 0 1 1.5 1.5Z"/><path d="m9.2 11.8-6 6a2.1 2.1 0 0 0 3 3l6-6"/><path d="m14 10 7-7"/></svg>`;
+}
+
+function statCard(labelKey, value, iconType) {
+  return `
+    <article class="stat-card">
+      <div class="stat-card-head"><span>${tr(labelKey)}</span>${statIcon(iconType)}</div>
+      <strong>${escapeHtml(String(value))}</strong>
+      <span>${tr("protectedLocal")}</span>
+    </article>
+  `;
+}
+
+function quickCard(action, titleKey, textKey, iconType) {
+  return `
+    <button class="quick-card" data-action="${action}" type="button">
+      <div class="quick-card-head">${statIcon(iconType)}<svg class="icon small" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></div>
+      <h3>${tr(titleKey)}</h3>
+      <p>${tr(textKey)}</p>
+    </button>
+  `;
+}
+
 function renderProjects() {
   main.innerHTML = `
     ${pageHeading(
-      "Projects",
-      "Local project records with no file-system or remote access.",
-      `<button class="button gold" data-action="new-project" type="button">New project</button>`,
+      tr("projectsTitle"),
+      tr("projectsSubtitle"),
+      `<button class="button gold" data-action="new-project" type="button">${tr("newProject")}</button>`,
     )}
     ${selectedProjectId ? renderProjectDetail(selectedProjectId) : `
       ${state.projects.length
         ? `<div class="card-grid">${state.projects.map(projectCard).join("")}</div>`
-        : `<div class="panel panel-inner"><p class="empty-copy">No projects yet.</p><button class="button primary" data-action="new-project" type="button">Create first project</button></div>`}
+        : `<div class="panel panel-inner flourish-panel"><p class="empty-copy">${tr("noProjects")}</p><button class="button primary" data-action="new-project" type="button">${tr("createFirstProject")}</button></div>`}
     `}
   `;
   bindGlobalActions();
@@ -201,13 +332,13 @@ function projectCard(project) {
   return `
     <article class="entity-card">
       <h3>${escapeHtml(project.name)}</h3>
-      <p>${escapeHtml(project.description || "No description")}</p>
+      <p>${escapeHtml(project.description || tr("noDescription"))}</p>
       <div class="tag-row">
-        <span class="tag">${escapeHtml(project.engine || "General")}</span>
-        <span class="tag">${escapeHtml(project.status)}</span>
+        <span class="tag">${escapeHtml(project.engine || tr("general"))}</span>
+        <span class="tag">${escapeHtml(tr(`status_${project.status}`))}</span>
       </div>
       <div class="entity-actions">
-        <button class="button" type="button" data-project-id="${escapeHtml(project.id)}">View details</button>
+        <button class="button" type="button" data-project-id="${escapeHtml(project.id)}">${tr("viewDetails")}</button>
       </div>
     </article>
   `;
@@ -221,16 +352,16 @@ function renderProjectDetail(id) {
   }
   return `
     <section class="panel panel-inner">
-      <button class="button" data-project-back type="button">Back to projects</button>
+      <button class="button" data-project-back type="button">${tr("backToProjects")}</button>
       <div class="detail-grid" style="margin-top:16px">
         <div>
           <h2 style="margin-top:0;font-family:Georgia,serif">${escapeHtml(project.name)}</h2>
-          <p class="empty-copy">${escapeHtml(project.description || "No description")}</p>
+          <p class="empty-copy">${escapeHtml(project.description || tr("noDescription"))}</p>
         </div>
         <dl>
-          <dt>Status</dt><dd>${escapeHtml(project.status)}</dd>
-          <dt>Engine</dt><dd>${escapeHtml(project.engine || "General")}</dd>
-          <dt>Updated</dt><dd>${escapeHtml(project.updatedAt.slice(0, 10))}</dd>
+          <dt>${tr("status")}</dt><dd>${escapeHtml(tr(`status_${project.status}`))}</dd>
+          <dt>${tr("engine")}</dt><dd>${escapeHtml(project.engine || tr("general"))}</dd>
+          <dt>${tr("updated")}</dt><dd>${escapeHtml(project.updatedAt.slice(0, 10))}</dd>
         </dl>
       </div>
       <div class="tag-row">
@@ -239,7 +370,7 @@ function renderProjectDetail(id) {
       </div>
       <div class="form-actions">
         <button class="button" data-project-archive="${escapeHtml(project.id)}" type="button">
-          ${project.status === "archived" ? "Restore" : "Archive"}
+          ${project.status === "archived" ? tr("restore") : tr("archive")}
         </button>
       </div>
     </section>
@@ -251,32 +382,32 @@ function renderProjectForm(templateId = null) {
     ? state.templates.find((item) => item.id === templateId)
     : null;
   main.innerHTML = `
-    ${pageHeading("Create project", "This record is stored locally in the extension.")}
-    <form id="project-form" class="panel panel-inner">
+    ${pageHeading(tr("createProjectTitle"), tr("createProjectSubtitle"))}
+    <form id="project-form" class="panel panel-inner flourish-panel">
       <div class="field-grid">
         <div class="field full">
-          <label for="project-name">Project name</label>
-          <input id="project-name" name="name" maxlength="100" required placeholder="My archive">
+          <label for="project-name">${tr("projectName")}</label>
+          <input id="project-name" name="name" maxlength="100" required placeholder="${tr("projectNamePlaceholder")}">
         </div>
         <div class="field full">
-          <label for="project-description">Description</label>
+          <label for="project-description">${tr("description")}</label>
           <textarea id="project-description" name="description" maxlength="500">${escapeHtml(template?.description ?? "")}</textarea>
         </div>
         <div class="field">
-          <label for="project-engine">Engine or platform</label>
-          <input id="project-engine" name="engine" maxlength="80" value="${escapeHtml(template?.engine ?? "")}" placeholder="Unity, Unreal, Web...">
+          <label for="project-engine">${tr("engine")}</label>
+          <input id="project-engine" name="engine" maxlength="80" value="${escapeHtml(template?.engine ?? "")}" placeholder="${tr("enginePlaceholder")}">
         </div>
         <div class="field">
-          <label for="project-template">Base template</label>
+          <label for="project-template">${tr("baseTemplate")}</label>
           <select id="project-template" name="templateId">
-            <option value="">None</option>
+            <option value="">${tr("none")}</option>
             ${state.templates.map((item) => `<option value="${escapeHtml(item.id)}" ${item.id === templateId ? "selected" : ""}>${escapeHtml(item.name)}</option>`).join("")}
           </select>
         </div>
       </div>
       <div class="form-actions">
-        <button class="button" data-action="cancel-project" type="button">Cancel</button>
-        <button class="button primary" type="submit">Create project</button>
+        <button class="button" data-action="cancel-project" type="button">${tr("cancel")}</button>
+        <button class="button primary" type="submit">${tr("createProjectSubmit")}</button>
       </div>
     </form>
   `;
@@ -311,13 +442,13 @@ function renderProjectForm(templateId = null) {
 function renderTemplates() {
   main.innerHTML = `
     ${pageHeading(
-      "Templates",
-      "Reusable starting records for local projects.",
-      `<button class="button gold" data-action="new-template" type="button">New template</button>`,
+      tr("templatesTitle"),
+      tr("templatesSubtitle"),
+      `<button class="button gold" data-action="new-template" type="button">${tr("newTemplate")}</button>`,
     )}
     ${state.templates.length
       ? `<div class="card-grid">${state.templates.map(templateCard).join("")}</div>`
-      : `<div class="panel panel-inner"><p class="empty-copy">No templates yet.</p><button class="button primary" data-action="new-template" type="button">Create first template</button></div>`}
+      : `<div class="panel panel-inner flourish-panel"><p class="empty-copy">${tr("noTemplates")}</p><button class="button primary" data-action="new-template" type="button">${tr("createFirstTemplate")}</button></div>`}
   `;
   bindGlobalActions();
   document.querySelectorAll("[data-use-template]").forEach((button) => {
@@ -336,14 +467,14 @@ function templateCard(template) {
   return `
     <article class="entity-card">
       <h3>${escapeHtml(template.name)}</h3>
-      <p>${escapeHtml(template.description || "No description")}</p>
+      <p>${escapeHtml(template.description || tr("noDescription"))}</p>
       <div class="tag-row">
-        <span class="tag">${escapeHtml(template.engine || "General")}</span>
+        <span class="tag">${escapeHtml(template.engine || tr("general"))}</span>
         ${template.workAreas.slice(0, 3).map((value) => `<span class="tag">${escapeHtml(value)}</span>`).join("")}
       </div>
       <div class="entity-actions">
-        <button class="button primary" type="button" data-use-template="${escapeHtml(template.id)}">Use template</button>
-        <button class="button" type="button" data-delete-template="${escapeHtml(template.id)}">Delete</button>
+        <button class="button primary" type="button" data-use-template="${escapeHtml(template.id)}">${tr("useTemplate")}</button>
+        <button class="button" type="button" data-delete-template="${escapeHtml(template.id)}">${tr("delete")}</button>
       </div>
     </article>
   `;
@@ -351,33 +482,33 @@ function templateCard(template) {
 
 function renderTemplateForm() {
   main.innerHTML = `
-    ${pageHeading("Create template", "Reusable data only; this does not create or copy files.")}
-    <form id="template-form" class="panel panel-inner">
+    ${pageHeading(tr("createTemplateTitle"), tr("createTemplateSubtitle"))}
+    <form id="template-form" class="panel panel-inner flourish-panel">
       <div class="field-grid">
         <div class="field full">
-          <label for="template-name">Template name</label>
-          <input id="template-name" name="name" maxlength="100" required placeholder="Game project baseline">
+          <label for="template-name">${tr("templateName")}</label>
+          <input id="template-name" name="name" maxlength="100" required placeholder="${tr("templateNamePlaceholder")}">
         </div>
         <div class="field full">
-          <label for="template-description">Description</label>
+          <label for="template-description">${tr("description")}</label>
           <textarea id="template-description" name="description" maxlength="500"></textarea>
         </div>
         <div class="field full">
-          <label for="template-engine">Engine or platform</label>
-          <input id="template-engine" name="engine" maxlength="80" placeholder="Unity, Unreal, Web...">
+          <label for="template-engine">${tr("engine")}</label>
+          <input id="template-engine" name="engine" maxlength="80" placeholder="${tr("enginePlaceholder")}">
         </div>
         <fieldset class="field full" style="border:0;padding:0;margin:0">
-          <legend style="color:var(--muted);font-size:12px;margin-bottom:6px">Work areas</legend>
+          <legend class="field-legend">${tr("workAreas")}</legend>
           <div class="check-grid">${checkboxes("workAreas", WORK_AREAS, [])}</div>
         </fieldset>
         <fieldset class="field full" style="border:0;padding:0;margin:0">
-          <legend style="color:var(--muted);font-size:12px;margin-bottom:6px">Tools</legend>
+          <legend class="field-legend">${tr("tools")}</legend>
           <div class="check-grid">${checkboxes("tools", TOOLS, [])}</div>
         </fieldset>
       </div>
       <div class="form-actions">
-        <button class="button" data-action="cancel-template" type="button">Cancel</button>
-        <button class="button primary" type="submit">Create template</button>
+        <button class="button" data-action="cancel-template" type="button">${tr("cancel")}</button>
+        <button class="button primary" type="submit">${tr("templateSubmit")}</button>
       </div>
     </form>
   `;
@@ -407,47 +538,54 @@ function renderTemplateForm() {
 
 function renderSettings() {
   main.innerHTML = `
-    ${pageHeading("Settings", "Profile, appearance, and local data controls.")}
-    <section class="panel panel-inner">
+    ${pageHeading(tr("settingsTitle"), tr("settingsSubtitle"))}
+    <section class="panel panel-inner flourish-panel">
       <form id="settings-profile">
-        <h2 style="margin-top:0;font-family:Georgia,serif">Local profile</h2>
+        <h2 class="section-title">${tr("localProfile")}</h2>
+        <div class="field" style="margin-bottom:14px">
+          <label for="settings-language">${tr("language")}</label>
+          <select id="settings-language" name="language">
+            <option value="en" ${language === "en" ? "selected" : ""}>English</option>
+            <option value="ru" ${language === "ru" ? "selected" : ""}>Русский</option>
+          </select>
+        </div>
         <div class="field-grid">
           <div class="field">
-            <label for="settings-name">Display name</label>
+            <label for="settings-name">${tr("displayName")}</label>
             <input id="settings-name" name="name" maxlength="80" value="${escapeHtml(state.profile.name)}">
           </div>
           <div class="field">
-            <label for="settings-role">Role</label>
+            <label for="settings-role">${tr("role")}</label>
             <input id="settings-role" name="role" maxlength="80" value="${escapeHtml(state.profile.role)}">
           </div>
         </div>
         <fieldset class="field full" style="border:0;padding:0;margin:14px 0 0">
-          <legend style="color:var(--muted);font-size:12px;margin-bottom:6px">Theme</legend>
+          <legend class="field-legend">${tr("appearance")}</legend>
           <div class="check-grid">
-            <label><input type="radio" name="theme" value="forest" ${state.preferences.theme === "forest" ? "checked" : ""}> Forest Night</label>
-            <label><input type="radio" name="theme" value="elderwood" ${state.preferences.theme === "elderwood" ? "checked" : ""}> Elderwood Light</label>
+            <label><input type="radio" name="theme" value="forest" ${state.preferences.theme === "forest" ? "checked" : ""}> ${tr("forestNight")}</label>
+            <label><input type="radio" name="theme" value="elderwood" ${state.preferences.theme === "elderwood" ? "checked" : ""}> ${tr("elderwoodLight")}</label>
           </div>
         </fieldset>
         <fieldset class="field full" style="border:0;padding:0;margin:14px 0 0">
-          <legend style="color:var(--muted);font-size:12px;margin-bottom:6px">Work areas</legend>
+          <legend class="field-legend">${tr("workAreas")}</legend>
           <div class="check-grid">${checkboxes("workAreas", WORK_AREAS, state.profile.workAreas)}</div>
         </fieldset>
         <fieldset class="field full" style="border:0;padding:0;margin:14px 0 0">
-          <legend style="color:var(--muted);font-size:12px;margin-bottom:6px">Tools</legend>
+          <legend class="field-legend">${tr("tools")}</legend>
           <div class="check-grid">${checkboxes("tools", TOOLS, state.profile.tools)}</div>
         </fieldset>
-        <div class="form-actions"><button class="button primary" type="submit">Save settings</button></div>
+        <div class="form-actions"><button class="button primary" type="submit">${tr("saveSettings")}</button></div>
       </form>
     </section>
 
     <section class="panel panel-inner" style="margin-top:12px">
-      <h2 style="margin-top:0;font-family:Georgia,serif">Local data</h2>
-      <p class="notice">No account or server is used. Export creates a JSON file on this device. Import replaces only validated Repository Guardian data.</p>
+      <h2 class="section-title">${tr("localData")}</h2>
+      <p class="notice">${tr("privacyNote")}</p>
       <div class="entity-actions" style="margin-top:14px">
-        <button class="button" id="export-data" type="button">Export JSON</button>
-        <label class="button" for="import-data" style="display:inline-block">Import JSON</label>
+        <button class="button" id="export-data" type="button">${tr("export")}</button>
+        <label class="button" for="import-data" style="display:inline-block">${tr("import")}</label>
         <input id="import-data" type="file" accept="application/json,.json" hidden>
-        <button class="button danger" id="clear-data" type="button">Reset local data</button>
+        <button class="button danger" id="clear-data" type="button">${tr("reset")}</button>
       </div>
       <p id="data-status" class="empty-copy" role="status"></p>
     </section>
@@ -463,10 +601,13 @@ function renderSettings() {
       tools: form.getAll("tools"),
     });
     state.preferences.theme = form.get("theme") === "elderwood" ? "elderwood" : "forest";
+    language = normalizeLanguage(form.get("language"));
+    state.preferences.language = language;
     await storage.saveProfile(state.profile);
     await storage.savePreferences(state.preferences);
     setTheme(state.preferences.theme);
-    document.querySelector("#profile-name").textContent = state.profile.name || "Local workspace";
+    updateStaticText();
+    renderSettings();
   });
 
   document.querySelector("#export-data").addEventListener("click", () => {
@@ -492,20 +633,20 @@ function renderSettings() {
     const file = event.currentTarget.files?.[0];
     if (!file) return;
     if (file.size > 2_000_000) {
-      status.textContent = "The import file is too large.";
+      status.textContent = tr("tooLarge");
       return;
     }
     try {
       const imported = parseExportPayload(await file.text());
-      if (!globalThis.confirm("Replace local profile, projects, and templates with this validated import?")) return;
+      if (!globalThis.confirm(tr("confirmImport"))) return;
       state.profile = imported.profile ?? DEFAULT_PROFILE;
       state.projects = imported.projects;
       state.templates = imported.templates;
       await storage.saveProfile(state.profile);
       await storage.saveProjects(state.projects);
       await storage.saveTemplates(state.templates);
-      document.querySelector("#profile-name").textContent = state.profile.name || "Local workspace";
-      status.textContent = "Import complete.";
+      updateStaticText();
+      status.textContent = tr("importComplete");
       renderSettings();
     } catch (error) {
       status.textContent = error.message;
@@ -513,23 +654,40 @@ function renderSettings() {
   });
 
   document.querySelector("#clear-data").addEventListener("click", async () => {
-    if (!globalThis.confirm("Reset all Repository Guardian local extension data?")) return;
+    if (!globalThis.confirm(tr("confirmReset"))) return;
     await storage.clearWorkspace();
     state.profile = { ...DEFAULT_PROFILE };
     state.preferences = { ...DEFAULT_PREFERENCES };
     state.projects = [];
     state.templates = [];
     setTheme("forest");
-    document.querySelector("#profile-name").textContent = "Local workspace";
+    language = detectLanguage();
+    state.preferences.language = language;
+    updateStaticText();
     document.querySelectorAll(".nav-item").forEach((item) => item.disabled = false);
     renderOnboarding();
   });
 }
 
 initialize().catch((error) => {
+  state = state ?? {
+    profile: { ...DEFAULT_PROFILE },
+    preferences: { ...DEFAULT_PREFERENCES, language },
+    projects: [],
+    templates: [],
+  };
+  setTheme(state.preferences.theme);
+  updateStaticText();
   main.innerHTML = `
+    <header class="topbar">
+      <div class="page-heading">
+        <span class="eyebrow">${escapeHtml(tr("archiveKicker"))}</span>
+        <h1>${escapeHtml(tr("welcomeTitle"))}</h1>
+        <p>${escapeHtml(tr("storageUnavailable"))}</p>
+      </div>
+    </header>
     <section class="panel panel-inner">
-      <h1>Local storage unavailable</h1>
+      <h2 class="section-title">${escapeHtml(tr("storageUnavailable"))}</h2>
       <p class="empty-copy">${escapeHtml(error.message)}</p>
     </section>
   `;

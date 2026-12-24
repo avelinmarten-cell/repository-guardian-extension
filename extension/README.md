@@ -7,6 +7,8 @@ The first local-first extension increment is a standalone Manifest V3 extension.
 - Popup with first-run setup and dashboard navigation.
 - Standalone dashboard opened from the popup or Chrome extension options.
 - Forest Night and Elderwood Light themes.
+- English and Russian interface, selected on first run and editable later.
+- Offline decorative design and system font stacks; no external font or image downloads.
 - Local display profile, role, work areas, and tool selections.
 - Local project create, list, detail, archive, and restore flows.
 - Local project-template create, delete, and use flows.

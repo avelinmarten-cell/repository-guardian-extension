@@ -19,7 +19,32 @@ export const DEFAULT_PROFILE = {
 
 export function createStorage(adapter = globalThis.chrome?.storage?.local) {
   if (!adapter) {
-    throw new Error("Chrome local storage is unavailable.");
+    adapter = {
+      get(keys, callback) {
+        const result = {};
+        for (const key of keys) {
+          const value = globalThis.localStorage.getItem(key);
+          if (value !== null) {
+            try {
+              result[key] = JSON.parse(value);
+            } catch {
+              result[key] = value;
+            }
+          }
+        }
+        callback(result);
+      },
+      set(values, callback) {
+        for (const [key, value] of Object.entries(values)) {
+          globalThis.localStorage.setItem(key, JSON.stringify(value));
+        }
+        callback();
+      },
+      remove(keys, callback) {
+        for (const key of keys) globalThis.localStorage.removeItem(key);
+        callback();
+      },
+    };
   }
 
   async function get(keys) {

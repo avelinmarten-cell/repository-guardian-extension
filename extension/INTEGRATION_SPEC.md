@@ -80,6 +80,7 @@ Templates contain metadata only. A template must never imply that files, directo
 ```json
 {
   "theme": "forest|elderwood",
+  "language": "en|ru",
   "onboardingComplete": true
 }
 ```
